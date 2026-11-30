@@ -110,7 +110,7 @@ textarea{min-height:96px;resize:vertical}
 #viewer[hidden]{display:none}
 .vbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:8px 14px;
   padding-top:calc(8px + env(safe-area-inset-top,0px));background:#14171C;border-bottom:3px solid var(--vb,#444)}
-.vbar .left{font-size:.9rem;color:#A9B1BD;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vbar .left{font-size:.9rem;line-height:1.3;color:#A9B1BD;min-width:0}
 .vbar .right{display:flex;gap:8px;justify-content:flex-end;align-items:center}
 .seg{display:flex;background:#262B33;border-radius:12px;padding:4px;gap:4px}
 .seg button{width:76px;height:44px;border:0;border-radius:9px;background:transparent;color:#A9B1BD;font-weight:700;font-size:1.3rem;cursor:pointer}
@@ -120,6 +120,15 @@ textarea{min-height:96px;resize:vertical}
 .vbtn{padding:9px 14px;border-radius:9px;border:1.5px solid #3A414C;background:transparent;color:#F2F4F7;font-weight:700;cursor:pointer;font-size:.92rem}
 .vbtn.go{background:#F2F4F7;color:#14171C;border-color:#F2F4F7}
 .vbtn[disabled]{opacity:.45;cursor:not-allowed}
+.vbtn.go[disabled]{opacity:1;background:transparent;color:#F2F4F7;border:1.5px dashed #6B7480}
+.seg button.todo{color:#F2F4F7;box-shadow:0 0 0 2px #F2F4F7 inset}
+@keyframes nudge{50%{box-shadow:0 0 0 2px #F2F4F7 inset,0 0 0 6px rgba(242,244,247,.28)}}
+@media (prefers-reduced-motion:no-preference){.seg button.todo{animation:nudge 1.2s ease-in-out infinite}}
+#coach{position:absolute;inset:0;z-index:3;display:grid;place-items:center;background:rgba(0,0,0,.74);padding:20px}
+#coach[hidden]{display:none}
+#coach .card{background:#14171C;border:1px solid #3A414C;border-radius:14px;padding:26px;max-width:500px;color:#F2F4F7}
+#coach ol{margin:0 0 16px;padding-left:1.2em}
+#coach li{margin:.5em 0}
 .stage{overflow:auto;position:relative;background:#2A2D33;min-height:0}
 .stage img{display:block;width:100%;height:100%;object-fit:contain}
 .stage.zoom{cursor:grab}
@@ -177,6 +186,16 @@ select{font:inherit;color:inherit;background:var(--surface);border:1.5px solid v
     </div>
   </div>
   <div class="stage" id="stage"><img id="vimg" alt=""></div>
+  <div id="coach" hidden><div class="card">
+    <h2>How this part works</h2>
+    <ol>
+      <li>The next screen shows <strong>Design A</strong>. Use the <strong>A</strong> and <strong>B</strong> buttons at the top, or press <kbd>Space</kbd>, to switch between the two designs.</li>
+      <li>Look at each one for a few seconds. Switch back and forth as often as you like.</li>
+      <li>Once you’ve looked at both, <strong>Continue to questions</strong> unlocks at the top right.</li>
+    </ol>
+    <p style="color:#A9B1BD;font-size:.92rem">Zoom in is optional, for a closer look.</p>
+    <button class="vbtn go" id="coachgo">Show me the designs</button>
+  </div></div>
 </div>
 
 <script>
@@ -492,8 +511,11 @@ function openViewer(side){
   stage.classList.remove("zoom");stage.classList.toggle("tall",!!p.tall);stage.scrollTop=0;$("#vzoom").setAttribute("aria-pressed","false");$("#vzoom").textContent="Zoom in";
   viewer.hidden=false;document.body.style.overflow="hidden";
   try{if(document.fullscreenEnabled&&!document.fullscreenElement)viewer.requestFullscreen().catch(()=>{})}catch(e){}
-  paintViewer();$(`.seg button[data-s="${side}"]`).focus();
+  V.coach=V.first&&!S.coached;$("#coach").hidden=!V.coach;
+  paintViewer();(V.coach?$("#coachgo"):$(`.seg button[data-s="${side}"]`)).focus();
 }
+function endCoach(){V.coach=false;S.coached=true;$("#coach").hidden=true;V.tick=performance.now();persist();paintViewer();$(`.seg button[data-s="${V.side}"]`).focus()}
+$("#coachgo").onclick=endCoach;
 function closeViewer(){
   account();V.open=false;viewer.hidden=true;document.body.style.overflow="";
   try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}
@@ -501,7 +523,7 @@ function closeViewer(){
 }
 function account(){ // add elapsed time to the side on screen
   if(!V.open||!S)return;const now=performance.now(), st=S.pairs[pairAt(S.i).id];
-  if(document.visibilityState==="visible")st.ms[V.side]+=now-V.tick;V.tick=now;
+  if(document.visibilityState==="visible"&&!V.coach)st.ms[V.side]+=now-V.tick;V.tick=now;
 }
 function ready(){const st=S.pairs[pairAt(S.i).id];return st.ms.a>=STUDY.minViewMs&&st.ms.b>=STUDY.minViewMs}
 function paintViewer(){
@@ -512,8 +534,11 @@ function paintViewer(){
   $("#vbar").style.setProperty("--vb",V.side==="a"?"#F2A64A":"#63AEF2");
   $("#seenA").textContent=st.ms.a>=STUDY.minViewMs?"seen":"";$("#seenB").textContent=st.ms.b>=STUDY.minViewMs?"seen":"";
   const ok=ready(), d=$("#vdone");
-  d.disabled=V.first&&!ok;d.textContent=V.first?"Continue to questions":"Back to questions";
-  $("#vleft").innerHTML=V.first&&!ok?`Take a few seconds with each design. <kbd>Space</kbd> switches.${tall}`:`<kbd>Space</kbd> switches between A and B.${tall}`;
+  const cur=V.side, oth=cur==="a"?"b":"a", curOk=st.ms[cur]>=STUDY.minViewMs, othOk=st.ms[oth]>=STUDY.minViewMs;
+  $$(".seg button").forEach(b=>b.classList.toggle("todo",V.first&&curOk&&!othOk&&b.dataset.s===oth));
+  d.disabled=V.first&&!ok;
+  d.textContent=!V.first?"Back to questions":ok?"Continue to questions":curOk?`Now look at ${oth.toUpperCase()}`:`Keep looking at ${cur.toUpperCase()}…`;
+  $("#vleft").innerHTML=V.first&&!ok?`Look at both A and B to unlock the questions. <kbd>Space</kbd> switches.${tall}`:`<kbd>Space</kbd> switches between A and B.${tall}`;
 }
 function showSide(s){if(s===V.side)return;account();V.side=s;S.pairs[pairAt(S.i).id].flips++;paintViewer()}
 $$(".seg button").forEach(b=>b.onclick=()=>showSide(b.dataset.s));
@@ -528,6 +553,7 @@ document.addEventListener("keydown",e=>{
   const typing=/^(TEXTAREA|INPUT)$/.test(e.target.tagName);
   if(!V.open){if(!typing&&S&&S.step==="pair"&&S.phase==="rate"&&e.key.toLowerCase()==="v"&&!e.target.closest(".sl-track")){S.pairs[pairAt(S.i).id].reopened++;openViewer("a")}return}
   const k=e.key.toLowerCase();
+  if(V.coach){if(k==="enter"||k===" "||k==="escape"){e.preventDefault();endCoach()}return}
   if(k===" "){e.preventDefault();showSide(V.side==="a"?"b":"a")}
   else if(k==="a"||k==="arrowleft"||k==="1"){e.preventDefault();showSide("a")}
   else if(k==="b"||k==="arrowright"||k==="2"){e.preventDefault();showSide("b")}
@@ -535,6 +561,7 @@ document.addEventListener("keydown",e=>{
   else if(k==="enter"||k==="escape"){e.preventDefault();if(!$("#vdone").disabled)closeViewer()}
 });
 
+document.addEventListener("keyup",e=>{if(V.open&&e.key===" ")e.preventDefault()}); // stops a focused button re-firing on Space
 /* ---------- researcher view ---------- */
 let R={docs:null,err:null,loading:false,seg:"all"};
 function renderEdbar(){
